@@ -1,0 +1,17 @@
+category,name,label,steps,episodes,wins_gt_95,wins_gt_90,mean_peak_pct,pusher_mae_px,block_mae_px,contact_rel_mae_px,replay_rows
+probe,scratch_step0,ViT-S Scratch (Step 0),0,,,,,106.30,32.10,83.40,
+probe,scratch_step1800,ViT-S Scratch + 1.8K H-JEPA,1800,,,,,102.69,23.43,78.62,
+probe,dinov2_step0,DINOv2-S Public (Step 0),0,,,,,36.82,16.09,28.63,
+probe,dinov2_step1800,DINOv2-S + 1.8K H-JEPA,1800,,,,,10.42,8.30,15.09,
+near105k,scratch_no_pretrain,ViT-S Scratch + Online H-JEPA,105000,50,0,0,45.8,,,,
+near105k,frozen_dinov2,Frozen DINOv2-S (No Online SSL),105000,50,0,1,52.6,,,,
+near105k,no_sigreg,DINOv2-S + FDM+IDM (No SIGReg),105000,50,3,10,65.5,,,,
+near105k,idm_only,DINOv2-S + IDM + SIGReg (No FDM),105000,50,3,9,66.6,,,,
+near105k,no_fdm,DINOv2-S + IDM + SIGReg (Alt),105000,50,29,39,89.6,,,,
+near105k,full_hjepa,DINOv2-S + FDM + IDM + 0.09 SIGReg,105000,50,35,40,87.1,,,,
+near105k,fdm_sigreg_no_idm,DINOv2-S + FDM + 0.09 SIGReg,105000,50,37,46,93.4,,,,
+replay_source,warm,warm.npy (Uniform Random Warm-up),5000,,,,,,,,5000
+replay_source,dense,dense.bin (Online H-JEPA + SAC FIFO),,,,,,,,,150173
+replay_source,peak_sac,peak_sac.bin (Pure SAC Behavior),,,,,,,,,24703
+replay_source,mbpo,mbpo.bin (Standard MBPO Behavior),,,,,,,,,13617
+replay_source,mbpo_aux,mbpo_aux.bin (MBPO + 4-Step FDM Aux),,,,,,,,,6736
