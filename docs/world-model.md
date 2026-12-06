@@ -113,3 +113,39 @@ The frozen one-step DMD2 student (`step = 500`) recursively predicts each next l
 For every successor step we compare the frozen CLS head on the imagined latent to polygon overlap in the simulator. Each point averages absolute error over all 32 windows, in percentage points. On the clean `5:1` DMD2 student (`--select 500`), the 1–32 pooled MAE is **5.12 pp** (1,024 comparisons), with **2.43 pp** at step 8, **4.26 pp** at step 16, and **11.42 pp** at step 32 (close to the 8-step FM teacher ceiling of **4.55 pp** pooled and **10.75 pp** at step 32; the legacy `dmd250.pt` checkpoint used by the archived RL actors scored `6.41 pp` pooled and `15.11 pp` at step 32). Closed-loop policy evaluation is reported separately in the README.
 
 [Rollout figure](world_model_rollout.png) · [Per-step MAE](../results/world_model_rollout.csv) · [Actions and coverage by window](../results/world_model_trajectories.csv)
+
+## Self-Forcing DMD and SGF+ ablations
+
+`world/bi_model.py` and `world/sfdmd.py` reproduce two-frame bidirectional **SF-DMD** (frozen context encoder $\theta_c$) and role-separated **SGF+** (independent trainable context writer $\theta_c$ and denoiser $\theta_d$) as standalone world-model distillation ablations. All RL experiments in the repository keep the single-frame `DMD2` backbone (`selected_agent.pt` + `dmd250.pt`) so the frozen `Agent CLS` representation stays aligned with $\pi_{\mathrm{BC}}$ and the linear coverage probe.
+
+```bash
+# 1. Train 2-frame bidirectional FM teacher p_bi(z_t, z_{t+1} | a_t) warm-started from selected_fm.pt
+torchrun --standalone --nproc-per-node=4 -m world.bi_model \
+  --data "$D" --init-fm "$C/selected_fm.pt" --aux "$O/aux/aux.pt" \
+  --steps 12000 --batch 64 --resident --out "$O/bi-teacher"
+
+# 2a. Windowed 2-frame SF-DMD with frozen context encoder (A0)
+torchrun --standalone --nproc-per-node=2 -m world.sfdmd \
+  --mode sf_frozen_ctx --nfe 1 --data "$D" \
+  --causal-teacher "$C/selected_fm.pt" --bi-teacher "$O/bi-teacher/bi_teacher.pt" \
+  --student-init "$C/selected_fm.pt" --aux "$O/aux/aux.pt" \
+  --steps 1000 --batch 32 --k-max 31 --student-lr 6e-6 --fake-lr 1e-5 \
+  --tau-schedule uniform --resident --out "$O/sf-frozen-ctx"
+
+# 2b. Role-separated SGF+ with decoupled trainable context writer & denoiser (A3)
+torchrun --standalone --nproc-per-node=2 -m world.sfdmd \
+  --mode sgf_plus --nfe 1 --data "$D" \
+  --causal-teacher "$C/selected_fm.pt" --bi-teacher "$O/bi-teacher/bi_teacher.pt" \
+  --student-init "$C/selected_fm.pt" --aux "$O/aux/aux.pt" \
+  --steps 1000 --batch 32 --k-max 31 --student-lr 6e-6 --fake-lr 1e-5 \
+  --tau-schedule uniform --resident --out "$O/sgf-plus"
+```
+
+Implementation notes:
+- `denoise_nfe` queries `velocity` directly at $t = 0.98$ instead of shifting `time[-1].bias`, avoiding a $t = 0$ context KV shift when weights are shared or initialized from `selected_fm.pt`.
+- `generate_sgf_window` isolates the Pass-1 `no_grad` `bfloat16` autocast block from Pass-2 `enable_grad` (`cache_enabled=False`) so cached `Linear` / `Conv3d` weights retain gradients.
+- On PushT `ImageDynamics`, context-writing ($t = 0$) and denoising ($t = 0.98$) gradients exhibit persistent negative cosine similarity (`105.1°` in Attention and `96.2°` in FFN at step 0; `97.6°` and `93.8°` mean across 1,000 SGF+ steps; archived in [world_gradient_conflict.csv](../results/world_gradient_conflict.csv)).
+
+![Step-64 decoded RGB comparison on blind 64-step test episodes (trained up to 32 steps)](world_extrapolation64_rgb.png)
+
+[64-step curves & conflict plot](world_sgf_plus.png) · [Distillation & extrapolation CSV](../results/world_distill_ablations.csv) · [Gradient conflict CSV](../results/world_gradient_conflict.csv)

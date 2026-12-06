@@ -36,6 +36,23 @@ Without terminal value bootstrapping (`horizon_bootstrap=False`, undiscounted wi
 
 For each seed, both rows start from the same observation and follow the same recorded actions. Across 32 held-out windows, open-loop coverage MAE of the 1-step DMD2 student grows from **2.43 pp at step 8** to **4.26 pp at step 16** and **11.42 pp at step 32** (`5.12 pp` pooled over steps 1–32) — matching why short bootstrapped horizons (`H=4–16`) avoid the late-horizon degradation seen at `H=32`. [Sampling protocol and per-step measurements](docs/world-model.md#held-out-32-step-rollouts)
 
+### World-model distillation ablations: SF-DMD & SGF+ (`world/bi_model.py`, `world/sfdmd.py`)
+
+We also reproduce two-frame bidirectional **SF-DMD** (frozen context encoder) and role-separated **SGF+** (independent trainable context writer $\theta_c$ and denoiser $\theta_d$ with Pass-2 KV gradients, decoupling the measured `97.6°–105.1°` Attention / `93.8°–96.2°` FFN role-gradient conflict) on the 1-step PushT world model (`k_max = 31` training rollouts, evaluated out to `64` blind steps). All closed-loop RL experiments in this repository uniformly use the single-frame `DMD2` backbone above (`selected_agent.pt` + `dmd250.pt`).
+
+![64-step blind extrapolation and role-gradient conflict for TF DMD2, 8-NFE FM teacher, Bi SF-DMD, and Bi SGF+](docs/world_sgf_plus.png)
+
+| World model (`1-NFE` unless noted) | H8 intact (`/95`) | 32-step intact (`/32`) | 32-step Mask IoU | 32-step T-center (`px`) | 64-step intact (`/64`) | 64-step Mask IoU | 64-step T-center (`px`) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Single-frame TF DMD2 (`s500`) | 91/95 | 15/32 | 0.314 | 15.64 | 14/64 | 0.164 | 29.66 |
+| FM Teacher (`8-NFE`) | 95/95 | 29/32 | 0.466 | 12.80 | 36/64 | 0.333 | 21.45 |
+| Bi SF-DMD · frozen $\theta_c$ (`s750`) | 95/95 | 30/32 | 0.472 | 11.35 | 61/64 | 0.453 | 14.73 |
+| Bi SGF+ · trainable $\theta_c, \theta_d$ (`s500`) | 95/95 | **32/32** | 0.480 | 11.94 | 60/64 | 0.441 | 15.15 |
+| Bi SGF+ · trainable $\theta_c, \theta_d$ (`s750`) | 95/95 | 31/32 | **0.488** | 11.50 | 63/64 | 0.440 | 16.19 |
+| Bi SGF+ · trainable $\theta_c, \theta_d$ (`s1000`) | 95/95 | 31/32 | 0.463 | 13.09 | **64/64** | 0.443 | 17.01 |
+
+*Commands, decoded step-64 frames, and archived CSVs: [docs/world-model.md#self-forcing-dmd-and-sgf-ablations](docs/world-model.md#self-forcing-dmd-and-sgf-ablations) · [docs/world_extrapolation64_rgb.png](docs/world_extrapolation64_rgb.png) · [results/world_distill_ablations.csv](results/world_distill_ablations.csv).*
+
 ## Independent evaluation (250 paired resets)
 
 All policies are evaluated deterministically (`tanh(mu)`) on the exact same 250 independent `gym-pusht==0.1.8` openings (reset RGB verified via SHA-256). Wins report episodes reaching post-action geometric coverage strictly above **90%** within 300 steps (with strict `>95%` counts also recorded in `results/independent250.csv`). Brackets report paired 95% bootstrap confidence intervals (20,000 draws) relative to BC, in percentage points.
@@ -103,6 +120,7 @@ python -m pytest -q
 python results/plot_readme.py
 python results/plot_ablations.py
 python results/plot_expert.py
+python results/plot_world_ablations.py
 ```
 
 To download published ModelScope checkpoints and run real simulator evaluations or full offline training, see [docs/artifacts.md](docs/artifacts.md) and [docs/policy.md](docs/policy.md).
@@ -113,9 +131,9 @@ To download published ModelScope checkpoints and run real simulator evaluations 
 |---|---|
 | Zero-demo online H-JEPA + SAC / MBPO expert collection | [docs/expert-collection.md](docs/expert-collection.md) |
 | Offline episodes, Wan2.1 VAE latents, targets & views | [docs/data.md](docs/data.md) |
-| FM teacher, one-way Agent CLS & two-timescale DMD2 1-step distillation | [docs/world-model.md](docs/world-model.md) |
+| FM teacher, one-way Agent CLS, DMD2 & SF-DMD / SGF+ ablations | [docs/world-model.md](docs/world-model.md) |
 | Value-bootstrapped imagination PPO, ablations & 250-reset evaluation | [docs/policy.md](docs/policy.md) |
 | Offline CQL baseline | [docs/cql.md](docs/cql.md) |
 
 - **Weights & Data:** [ModelScope weights](https://modelscope.cn/models/fistre/dreamer4-pusht) · [ModelScope dataset](https://modelscope.cn/datasets/fistre/dreamer4-pusht-data) · [Artifact setup](docs/artifacts.md)
-- **Raw CSVs & Notices:** [independent250.csv](results/independent250.csv) · [fixed50.csv](results/fixed50.csv) · [imagined_reward.csv](results/imagined_reward.csv) · [expert_curves.csv](results/expert_curves.csv) · [expert_ablations.csv](results/expert_ablations.csv) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- **Raw CSVs & Notices:** [independent250.csv](results/independent250.csv) · [fixed50.csv](results/fixed50.csv) · [imagined_reward.csv](results/imagined_reward.csv) · [expert_curves.csv](results/expert_curves.csv) · [expert_ablations.csv](results/expert_ablations.csv) · [world_distill_ablations.csv](results/world_distill_ablations.csv) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
