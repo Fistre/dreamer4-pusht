@@ -11,9 +11,10 @@ from standard_env import StandardEnv
 
 def main():
     ap = ArgumentParser(description=__doc__)
+    ap.add_argument("--tape", type=Path, default=Path(__file__).with_name("ppo_h8_25m_seed42600005.npz"))
     ap.add_argument("--gif", type=Path, help="Write an animation, sampling every third environment step")
     args=ap.parse_args()
-    with np.load(Path(__file__).with_name("ppo25m_seed42600006.npz")) as archive:
+    with np.load(args.tape) as archive:
         actions, expected, seed = archive["actions"], archive["coverage"], int(archive["seed"])
     if args.gif:
         from PIL import Image, ImageDraw
@@ -22,7 +23,7 @@ def main():
         if args.gif and (step%3==0 or step==len(actions)):
             canvas=Image.new("RGB",(rgb.shape[1],rgb.shape[0]+25),"#102a35")
             canvas.paste(Image.fromarray(rgb),(0,25))
-            ImageDraw.Draw(canvas).text((8,6),f"PPO 25M  |  step {step:3d}  |  {100*cov:.1f}%",fill="white")
+            ImageDraw.Draw(canvas).text((8,6),f"PPO H8 (25M)  |  step {step:3d}  |  {100*cov:.1f}%",fill="white")
             frames.append(canvas)
     env=StandardEnv()
     try:

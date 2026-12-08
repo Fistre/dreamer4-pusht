@@ -32,13 +32,20 @@ Without terminal value bootstrapping (`horizon_bootstrap=False`, undiscounted wi
 
 ## World-model rollouts
 
-![Simulator RGB and decoded one-step DMD2 rollouts at steps 0, 4, 8, 16 and 32, with coverage error on held-out trajectories](docs/world_model_rollout.png)
+![Step-by-step 32-step open-loop world-model imagination rollout vs simulator RGB on three held-out PushT trajectories](docs/world_model_rollout.gif)
+
+<details>
+  <summary>Static filmstrip (`t = 0, 4, 8, 16, 32`) & 32-window MAE curve</summary>
+  <p><img src="docs/world_model_rollout.png" alt="Simulator RGB and decoded one-step DMD2 rollouts at steps 0, 4, 8, 16 and 32, with coverage error on held-out trajectories"></p>
+</details>
 
 For each seed, both rows start from the same observation and follow the same recorded actions. Across 32 held-out windows, open-loop coverage MAE of the 1-step DMD2 student grows from **2.43 pp at step 8** to **4.26 pp at step 16** and **11.42 pp at step 32** (`5.12 pp` pooled over steps 1–32) — matching why short bootstrapped horizons (`H=4–16`) avoid the late-horizon degradation seen at `H=32`. [Sampling protocol and per-step measurements](docs/world-model.md#held-out-32-step-rollouts)
 
 ### World-model distillation ablations: SF-DMD & SGF+ (`world/bi_model.py`, `world/sfdmd.py`)
 
 We also reproduce two-frame bidirectional **SF-DMD** (frozen context encoder) and role-separated **SGF+** (independent trainable context writer $\theta_c$ and denoiser $\theta_d$ with Pass-2 KV gradients, decoupling the measured `97.6°–105.1°` Attention / `93.8°–96.2°` FFN role-gradient conflict) on the 1-step PushT world model (`k_max = 31` training rollouts, evaluated out to `64` blind steps). All closed-loop RL experiments in this repository uniformly use the single-frame `DMD2` backbone above (`selected_agent.pt` + `dmd250.pt`).
+
+![64-step blind autoregressive world-model rollout comparing Simulator GT, TF-DMD2, FM Teacher, SF-DMD, SGF+, and GT-FM Anchored SGF+](docs/world_rollout_64step.gif)
 
 ![64-step blind extrapolation and role-gradient conflict for TF DMD2, 8-NFE FM teacher, Bi SF-DMD, and Bi SGF+](docs/world_sgf_plus.png)
 
@@ -79,25 +86,25 @@ All policies are evaluated deterministically (`tanh(mu)`) on the exact same 250 
 
 ## Matched policy rollouts
 
-Synchronized replays on identical simulator resets (finished episodes hold their final frame; [details and replay command](docs/policy-comparisons.md)):
+Synchronized replays of `BC`, `CQL`, and **value-bootstrapped + GAE** imagination PPO (`H4 10M`, `H8 10M`, `H16 10M`, and flagship `H8 25M`) on identical simulator resets (finished episodes hold their final frame; [details and replay command](docs/policy-comparisons.md)):
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/compare_42600218.gif" width="360" alt="Matched policies evaluated on identical opening 42600218"><br>
-      <sub><b>Seed 42600218</b> · Synchronized comparison across identical simulator reset.</sub>
+      <img src="docs/compare_42600218.gif" width="360" alt="Value-bootstrapped PPO policies vs BC and CQL evaluated on identical opening 42600218"><br>
+      <sub><b>Seed 42600218</b> · Bootstrapped <code>PPO H4 (10M)</code> reaches <code>97.9%</code> goal in 57 steps; <code>H16 (10M)</code> &amp; <code>H8 (25M)</code> reach <code>94.9%</code> / <code>93.6%</code>.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/compare_42600215.gif" width="360" alt="Matched policies evaluated on identical opening 42600215"><br>
-      <sub><b>Seed 42600215</b> · Synchronized comparison across identical simulator reset.</sub>
+      <img src="docs/compare_42600215.gif" width="360" alt="Value-bootstrapped PPO policies vs BC and CQL evaluated on identical opening 42600215"><br>
+      <sub><b>Seed 42600215</b> · Bootstrapped <code>PPO H16 (10M)</code> (37 steps, <code>96.2%</code>) &amp; <code>PPO H8 (25M)</code> (40 steps, <code>95.1%</code>) solve the reset.</sub>
     </td>
   </tr>
 </table>
 
 <details>
-  <summary>Single-policy rollout · Seed 42600006</summary>
-  <p><img src="docs/rollout.gif" width="250" alt="Imagination PPO pushing the T-block to its target on seed 42600006"><br>
-  Reaches 95.81% coverage on an independent opening missed by BC.</p>
+  <summary>Single-policy rollout · Flagship PPO H8 + Bootstrap + GAE (25M) · Seed 42600005</summary>
+  <p><img src="docs/rollout.gif" width="250" alt="Value-bootstrapped PPO H8 (25M) pushing the T-block to its target on seed 42600005"><br>
+  Reaches <b>96.21%</b> coverage in 127 steps from 0.0% initial overlap on an independent opening where BC (41.94%) and CQL (35.27%) fail.</p>
 </details>
 
 ## Non-generative online expert collection (`expert/`)
