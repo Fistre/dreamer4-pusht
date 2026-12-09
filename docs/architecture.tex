@@ -1,0 +1,236 @@
+% Architecture schematic for dreamer4-pusht.
+% Visual grammar & latent-rollout schematic layout adapted from DINO-WM:
+%   Gaoyue Zhou, Hengkai Pan, Yann LeCun, Lerrel Pinto,
+%   "DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning",
+%   arXiv:2411.04983 (https://dino-wm.github.io/).
+\documentclass[tikz,border=10pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric}
+
+% Palette inspired by DINO-WM (Zhou et al., 2024)
+\definecolor{latentsky}{RGB}{231,244,254}
+\definecolor{wmteal}{RGB}{149,177,186}
+\definecolor{wmtealdark}{RGB}{44,74,86}
+\definecolor{actamber}{RGB}{230,138,30}
+\definecolor{actfill}{RGB}{255,249,240}
+\definecolor{clsgreen}{RGB}{209,250,229}
+\definecolor{clsstroke}{RGB}{5,150,105}
+\definecolor{ink}{RGB}{30,35,42}
+\definecolor{muted}{RGB}{100,112,125}
+\definecolor{frameborder}{RGB}{156,163,175}
+\definecolor{targetgreen}{RGB}{134,239,172}
+\definecolor{blockslate}{RGB}{142,154,175}
+\definecolor{blockedge}{RGB}{88,100,120}
+\definecolor{pusherblue}{RGB}{59,130,246}
+\definecolor{cardbg}{RGB}{248,250,252}
+\definecolor{cardedge}{RGB}{203,213,225}
+
+% Helper macro: horizontal latent visual-patch strip (7 squares) + 1-way Agent CLS box
+% #1 = left x, #2 = center y, #3 = node prefix, #4 = visual latent label, #5 = CLS state label
+\newcommand{\latentstrip}[5]{%
+  \foreach \i in {0,...,6} {%
+    \draw[draw=ink, line width=0.78pt, fill=white]
+      ({#1 + \i*0.26}, {#2 - 0.15}) rectangle ({#1 + (\i+1)*0.26}, {#2 + 0.15});
+  }%
+  % Small gap + wider one-way Agent CLS token box (0.44 cm wide)
+  \draw[draw=clsstroke, line width=0.95pt, fill=clsgreen, rounded corners=1.2pt]
+    ({#1 + 7*0.26 + 0.10}, {#2 - 0.15}) rectangle ({#1 + 7*0.26 + 0.54}, {#2 + 0.15});
+  \node[font=\sffamily\bfseries\fontsize{5.8}{6}\selectfont, text=clsstroke]
+    at ({#1 + 7*0.26 + 0.32}, {#2}) {CLS};
+  % Coordinate anchors
+  \coordinate (#3_left)    at ({#1}, {#2});
+  \coordinate (#3_vis_mid) at ({#1 + 3.5*0.26}, {#2});
+  \coordinate (#3_right)   at ({#1 + 7*0.26 + 0.54}, {#2});
+  \coordinate (#3_cls_top) at ({#1 + 7*0.26 + 0.32}, {#2 + 0.15});
+  \coordinate (#3_cls_bot) at ({#1 + 7*0.26 + 0.32}, {#2 - 0.15});
+  % Tiny 1-way K/V read arc from visual patches into CLS
+  \draw[-{Stealth[length=1.35mm,width=0.95mm]}, draw=clsstroke, line width=0.68pt]
+    ({#1 + 6.15*0.26}, {#2 + 0.17}) to[bend left=36] ({#1 + 7*0.26 + 0.28}, {#2 + 0.17});
+  % Separate clean math labels under visual strip and CLS token
+  \node[font=\normalsize, text=ink, anchor=north] at ({#1 + 3.5*0.26}, {#2 - 0.21}) {#4};
+  \node[font=\small, text=clsstroke, anchor=north] at ({#1 + 7*0.26 + 0.32}, {#2 - 0.22}) {#5};
+}
+
+% Helper macro: PushT vector observation frame centered at (#1, #2)
+\newcommand{\pushtobs}[2]{%
+  \begin{scope}[shift={(#1,#2)}]
+    \draw[draw=frameborder!65, fill=white, line width=0.8pt] (-0.66, -0.58) rectangle (0.82, 0.90);
+    \draw[draw=frameborder, fill=white, line width=1.05pt] (-0.76, -0.68) rectangle (0.72, 0.80);
+    % Green target T
+    \begin{scope}[shift={(0.04,0.02)}, rotate=-38]
+      \fill[targetgreen] (-0.30, 0.10) rectangle (0.30, 0.24);
+      \fill[targetgreen] (-0.07, -0.32) rectangle (0.07, 0.11);
+    \end{scope}
+    % Movable slate-gray T-block
+    \begin{scope}[shift={(-0.14,0.10)}, rotate=22]
+      \filldraw[fill=blockslate, draw=blockedge, line width=0.55pt] (-0.30, 0.10) rectangle (0.30, 0.24);
+      \filldraw[fill=blockslate, draw=blockedge, line width=0.55pt] (-0.07, -0.32) rectangle (0.07, 0.10);
+    \end{scope}
+    % Blue circular pusher
+    \filldraw[fill=pusherblue, draw=white, line width=0.4pt] (-0.02, 0.48) circle (0.085);
+  \end{scope}
+}
+
+% Helper macro: DINO-WM style uniform action circle with outer dashed orange ring
+\newcommand{\actionnode}[4]{%
+  \draw[draw=actamber, densely dashed, line width=1.3pt] (#1, #2) circle (0.58);
+  \draw[draw=ink, fill=white, line width=0.95pt] (#1, #2) circle (0.46);
+  \coordinate (#3_south) at (#1, {#2 - 0.46});
+  \coordinate (#3_north) at (#1, {#2 + 0.58});
+  \node[font=\footnotesize, text=ink] at (#1, #2) {#4};
+}
+
+\begin{document}
+\sffamily
+\begin{tikzpicture}[
+  >=Stealth,
+  arr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, draw=ink, line width=0.95pt},
+  amberarr/.style={-{Stealth[length=2.1mm,width=1.5mm]}, draw=actamber, line width=1.05pt},
+  clsarr/.style={-{Stealth[length=1.9mm,width=1.35mm]}, draw=clsstroke, densely dashed, line width=0.88pt},
+  wmblock/.style={rectangle, fill=wmteal, minimum width=0.58cm, minimum height=1.28cm, inner sep=0pt}
+]
+
+  % ==========================================================================
+  % 1. Soft Sky-Blue Latent Imagination Container (DINO-WM signature backdrop)
+  % ==========================================================================
+  \fill[latentsky, rounded corners=16pt] (-0.55, -1.62) rectangle (19.35, 1.58);
+  \node[font=\sffamily\bfseries\footnotesize, text=wmtealdark, anchor=west]
+    at (-0.22, 1.26) {Latent Imagination Space $\mathcal{Z}$ \normalfont\sffamily\scriptsize\color{muted}(196 Wan2.1 visual tokens $\oplus$ 1-way Agent CLS $\cdot$ zero online simulator interaction)};
+
+  % ==========================================================================
+  % 2. Top-Left Observation o_t & Frozen Wan2.1 VAE Trapezoid Encoder
+  % ==========================================================================
+  \pushtobs{0.96}{3.96}
+  \node[font=\large, text=ink, anchor=east] at (0.06, 3.96) {$o_t$};
+  \node[font=\sffamily\scriptsize, text=muted, align=right, anchor=east] at (0.06, 3.46) {archived\\[-1pt]replay};
+
+  % Arrow o_t -> Wan2.1 VAE trapezoid
+  \draw[arr] (0.94, 3.20) -- (0.94, 2.74);
+
+  % Generous trapezoid encoder (wider top, narrower bottom, matching DINO-WM's DINOv2 encoder)
+  \filldraw[fill=white, draw=ink, line width=1.0pt]
+    (-0.04, 2.70) -- (1.92, 2.70) -- (1.60, 1.92) -- (0.28, 1.92) -- cycle;
+  \node[font=\sffamily\bfseries\footnotesize, text=ink] at (0.94, 2.41) {Wan2.1 VAE};
+  \node[font=\sffamily\scriptsize, text=muted] at (0.94, 2.12) {(frozen)};
+
+  % Arrow Wan2.1 VAE -> z_t visual patch strip
+  \draw[arr] (0.94, 1.90) -- (0.94, 0.16);
+
+  % ==========================================================================
+  % 3. Latent Rollout Spine: [z_t|CLS] -> p_theta -> [z_{t+1}|CLS] -> ... -> [z_{t+H}|CLS]
+  % ==========================================================================
+  \def\yspine{-0.04}
+
+  % Step 0: archived clean latent z_t + s_t
+  \latentstrip{0.03}{\yspine}{z0}{$z_t$}{$s_t$}
+
+  % Dynamics block 1
+  \node[wmblock] (p1) at (3.32, \yspine) {\rotatebox{90}{\normalsize\color{wmtealdark}$p_\theta$}};
+  \node[font=\sffamily\fontsize{6.4}{7}\selectfont, text=wmtealdark] at (3.32, {\yspine - 0.84}) {1-NFE};
+  \draw[arr] ($(z0_right)+(0.10,0)$) -- (p1.west);
+
+  % Step 1: imagined \hat{z}_{t+1}, \hat{s}_{t+1}
+  \latentstrip{4.06}{\yspine}{z1}{$\hat{z}_{t+1}$}{$\hat{s}_{t+1}$}
+  \draw[arr] (p1.east) -- ($(z1_left)-(0.10,0)$);
+
+  % Dynamics block 2
+  \node[wmblock] (p2) at (7.35, \yspine) {\rotatebox{90}{\normalsize\color{wmtealdark}$p_\theta$}};
+  \node[font=\sffamily\fontsize{6.4}{7}\selectfont, text=wmtealdark] at (7.35, {\yspine - 0.84}) {1-NFE};
+  \draw[arr] ($(z1_right)+(0.10,0)$) -- (p2.west);
+
+  % Step 2: imagined \hat{z}_{t+2}, \hat{s}_{t+2}
+  \latentstrip{8.09}{\yspine}{z2}{$\hat{z}_{t+2}$}{$\hat{s}_{t+2}$}
+  \draw[arr] (p2.east) -- ($(z2_left)-(0.10,0)$);
+
+  % Ellipsis for short horizon H = 8
+  \draw[arr] ($(z2_right)+(0.12,0)$) -- (11.12, \yspine);
+  \node[font=\Large, text=muted] at (11.55, \yspine) {$\cdots$};
+  \node[font=\sffamily\scriptsize, text=muted] at (11.55, {\yspine - 0.42}) {$H = 8$ steps};
+
+  % Dynamics block H
+  \node[wmblock] (pH) at (12.60, \yspine) {\rotatebox{90}{\normalsize\color{wmtealdark}$p_\theta$}};
+  \node[font=\sffamily\fontsize{6.4}{7}\selectfont, text=wmtealdark] at (12.60, {\yspine - 0.84}) {1-NFE};
+  \draw[arr] (11.98, \yspine) -- (pH.west);
+
+  % ==========================================================================
+  % 4. Right-End Dashed Orange Bootstrapped GAE Objective Box (replaces Planning Loss)
+  % ==========================================================================
+  \filldraw[fill=actfill, draw=actamber, dashed, line width=1.35pt, rounded corners=11pt]
+    (13.22, -1.42) rectangle (19.16, 1.04);
+  \node[font=\sffamily\bfseries\footnotesize, text=actamber] at (16.19, 0.76)
+    {Window-Boundary Bootstrap \& GAE};
+  \node[font=\sffamily\fontsize{6.6}{8}\selectfont, text=ink] at (16.19, 0.43)
+    {$\mathrm{GAE}(\gamma,\lambda)\;\; \text{bootstrapped by}\;\; +V_\phi(\hat{s}_{t+H}, \tau_{t+H})$};
+
+  % Terminal imagined latent strip centered inside dashed orange box (exact \yspine)
+  \latentstrip{15.01}{\yspine}{zH}{$\hat{z}_{t+H}$}{$\hat{s}_{t+H}$}
+  \draw[arr] (pH.east) -- ($(zH_left)-(0.12,0)$);
+
+  \node[font=\sffamily\fontsize{6.6}{8}\selectfont, text=muted] at (16.19, -1.12)
+    {No goal image $o_g$ required $\cdot$ propagates credit};
+
+  % Intrinsic reward readout badges cleanly below \hat{s}_{t+1}, \hat{s}_{t+2}
+  \node[draw=clsstroke!65, fill=white, rounded corners=3pt, inner xsep=5pt, inner ysep=2.2pt,
+        font=\sffamily\scriptsize, text=clsstroke] (rew1) at (5.48, -1.24)
+    {$r_{t+1} = \Delta\hat{c}_{\max}(\hat{s}_{t+1})$};
+  \draw[-{Stealth[length=1.4mm,width=1.0mm]}, draw=clsstroke!80, line width=0.68pt]
+    ($(z1_cls_bot)+(0,-0.48)$) -- (rew1.north -| z1_cls_bot);
+
+  \node[draw=clsstroke!65, fill=white, rounded corners=3pt, inner xsep=5pt, inner ysep=2.2pt,
+        font=\sffamily\scriptsize, text=clsstroke] (rew2) at (9.51, -1.24)
+    {$r_{t+2} = \Delta\hat{c}_{\max}(\hat{s}_{t+2})$};
+  \draw[-{Stealth[length=1.4mm,width=1.0mm]}, draw=clsstroke!80, line width=0.68pt]
+    ($(z2_cls_bot)+(0,-0.48)$) -- (rew2.north -| z2_cls_bot);
+
+  % ==========================================================================
+  % 5. Closed-Loop Policy Pill & Dashed-Ringed Action Nodes Above Latent Box
+  % ==========================================================================
+  \node[draw=actamber, fill=white, line width=1.45pt, rounded corners=10pt,
+        inner xsep=15pt, inner ysep=7pt, align=center] (actorpill) at (8.25, 4.08)
+    {\textbf{\small\color{actamber}Closed-Loop Policy $\pi_\theta(a_{t+k} \mid \hat{s}_{t+k})$ trained in imagination}\\[2pt]
+     \scriptsize\color{muted}PPO clipped objective $+\; \beta\,\mathrm{KL}\!\left(\pi_\theta \,\|\, \pi_{\mathrm{BC}}\right)$ $\cdot$ world model $p_\theta$, CLS \& probe $\hat{c}$ frozen};
+
+  % Action nodes a_t, a_{t+1}, a_{t+H-1} (uniform circles + outer dashed orange rings)
+  \actionnode{2.95}{2.44}{act0}{$a_t$}
+  \actionnode{6.98}{2.44}{act1}{$a_{t+1}$}
+  \node[font=\Large, text=actamber] at (9.65, 2.44) {$\cdots$};
+  \actionnode{12.22}{2.44}{actH}{\scriptsize $a_{t+H\!-\!1}$}
+
+  % Closed-loop state feedback arrows: CLS s_{t+k} -> Actor pill (clear of trapezoid & circles)
+  \draw[clsarr] (z0_cls_top) .. controls (2.18, 1.85) and (2.18, 3.55) ..
+    node[pos=0.68, left=1pt, font=\sffamily\scriptsize, text=clsstroke] {$s_t$} (actorpill.west);
+  \draw[clsarr] (z1_cls_top) to[out=88, in=240]
+    node[pos=0.60, left=1pt, font=\sffamily\scriptsize, text=clsstroke] {$\hat{s}_{t+1}$} ($(actorpill.south west)+(1.85,0)$);
+  \draw[clsarr] (z2_cls_top) to[out=88, in=298]
+    node[pos=0.58, right=1pt, font=\sffamily\scriptsize, text=clsstroke] {$\hat{s}_{t+2}$} ($(actorpill.south)+(1.15,0)$);
+
+  % Actor pill -> Action circles (warm orange arrows, matching DINO-WM)
+  \draw[amberarr] ($(actorpill.south west)+(0.55,0)$) -- (3.12, 2.98);
+  \draw[amberarr] ($(actorpill.south)-(1.05,0)$) -- (7.02, 2.99);
+  \draw[amberarr] ($(actorpill.south east)-(0.55,0)$) -- (12.06, 2.98);
+
+  % Curved black arrows: Action circles -> p_theta dynamics blocks (DINO-WM signature curves)
+  \draw[arr] (act0_south) to[out=-86, in=135] ($(p1.north west)+(0.04,-0.04)$);
+  \draw[arr] (act1_south) to[out=-86, in=135] ($(p2.north west)+(0.04,-0.04)$);
+  \draw[arr] (actH_south) to[out=-86, in=135] ($(pH.north west)+(0.04,-0.04)$);
+
+  % ==========================================================================
+  % 6. Compact Pretraining & 1-Step Distillation Callout Strip Below Latent Box
+  % ==========================================================================
+  \node[draw=cardedge, fill=cardbg, line width=0.85pt, rounded corners=8pt,
+        minimum height=1.18cm, inner xsep=10pt, inner ysep=6pt, text width=9.22cm, align=left, anchor=north west]
+    at (-0.55, -1.84)
+    {\textbf{\scriptsize\color{wmtealdark}1. Causal DiT \& 1-Way Agent CLS (Pretrained Offline before RL)}\\[2pt]
+     \scriptsize\color{muted}Clean $z_{t+k}$ tokens (\emph{no action $a_{t+k}$}) emit K/V cache $\rightarrow$ \textbf{\color{clsstroke}CLS} attends one-way to read $\pi_{\mathrm{BC}}$ \& coverage $\hat{c}$; $a_{t+k}$ conditions only target $\hat{z}_{t+k+1}$.};
+
+  \node[draw=cardedge, fill=cardbg, line width=0.85pt, rounded corners=8pt,
+        minimum height=1.18cm, inner xsep=10pt, inner ysep=6pt, text width=9.22cm, align=left, anchor=north east]
+    at (19.35, -1.84)
+    {\textbf{\scriptsize\color{wmtealdark}2. Two-Timescale 5:1 DMD2 Distillation $\rightarrow$ 1-Step World Model $p_\theta$}\\[2pt]
+     \scriptsize\color{muted}Distills 8-step FM teacher into 1-NFE student $p_\theta(\mathrm{KV}(z_{t+k}), \epsilon, a_{t+k})$ in latent $x_0$ space; Wan2.1 decoder is optional for RGB plots.};
+
+\end{tikzpicture}
+\end{document}

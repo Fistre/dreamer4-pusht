@@ -23,7 +23,11 @@ Without terminal value bootstrapping (`horizon_bootstrap=False`, undiscounted wi
 
 ## Method
 
-![Training route: offline Wan2.1 latents, flow-matching teacher, Agent CLS fine-tuning, DMD2 distillation to a 1-step world model, and bootstrapped imagination PPO](docs/pipeline.png)
+![Latent imagination rollout and value-bootstrapped PPO architecture](docs/architecture.png)
+
+<sub><i>Latent rollout schematic adapted from <a href="https://dino-wm.github.io/">DINO-WM</a> (<a href="https://arxiv.org/abs/2411.04983">Zhou et al., 2024</a>); standalone LaTeX/TikZ source: <a href="docs/architecture.tex">docs/architecture.tex</a>.</i></sub>
+
+![Five-stage offline training route: Wan2.1 latents, flow-matching teacher, Agent CLS fine-tuning, DMD2 distillation to a 1-step world model, and bootstrapped imagination PPO](docs/pipeline.png)
 
 0. **Zero-demo online behavior & expert collection (`expert/`).** No human demonstrations are used anywhere in the pipeline. The `200,229`-transition offline replay (`934` episodes) is collected from scratch on full-random PushT by training a non-generative **H-JEPA** (`LeWorldModel + IDM + SIGReg`) representation online over **DINOv2-S** `CLS` embeddings alongside off-policy **SAC** and **MBPO + 4-step FDM auxiliary supervision** ([details and ablations](docs/expert-collection.md)).
 1. **Offline visual world model (`world/`).** Each $224\times 224$ RGB frame is encoded by the frozen single-frame **Wan2.1 VAE** ($z_t \in \mathbb{R}^{16\times 28\times 28}$, 196 visual tokens). A 12-layer action-conditioned DiT ($d=512$, 3D RoPE) is trained via Flow Matching on archived transitions.
@@ -34,10 +38,7 @@ Without terminal value bootstrapping (`horizon_bootstrap=False`, undiscounted wi
 
 ![Step-by-step 32-step open-loop world-model imagination rollout vs simulator RGB on three held-out PushT trajectories](docs/world_model_rollout.gif)
 
-<details>
-  <summary>Static filmstrip (`t = 0, 4, 8, 16, 32`) & 32-window MAE curve</summary>
-  <p><img src="docs/world_model_rollout.png" alt="Simulator RGB and decoded one-step DMD2 rollouts at steps 0, 4, 8, 16 and 32, with coverage error on held-out trajectories"></p>
-</details>
+![Simulator RGB and decoded one-step DMD2 rollouts at steps 0, 4, 8, 16 and 32, with coverage error on held-out trajectories](docs/world_model_rollout.png)
 
 For each seed, both rows start from the same observation and follow the same recorded actions. Across 32 held-out windows, open-loop coverage MAE of the 1-step DMD2 student grows from **2.43 pp at step 8** to **4.26 pp at step 16** and **11.42 pp at step 32** (`5.12 pp` pooled over steps 1–32) — matching why short bootstrapped horizons (`H=4–16`) avoid the late-horizon degradation seen at `H=32`. [Sampling protocol and per-step measurements](docs/world-model.md#held-out-32-step-rollouts)
 
